@@ -1,0 +1,10 @@
+# チェックの検出力の証明。各チェックに「検出するケース」と「沈黙するケース」を両方書く。
+# filename は断片を置く場所。Lint のケースは ESLint の設定が当たるパスにする。
+cases: []
+# 例:
+#  - check: lint:react/no-danger
+#    label: dangerouslySetInnerHTML を検出する
+#    filename: src/__fixture__.tsx
+#    should_flag: true
+#    source: |
+#      export const A = () => <div dangerouslySetInnerHTML={{ __html: "x" }} />;

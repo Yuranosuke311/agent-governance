@@ -1,0 +1,20 @@
+# 統治の設定。改正は人のみ（AI の編集は PreToolUse フックが拒否する）
+version: 1
+
+# 段階（agov tiers で定義を表示）: 1 = 軽量 / 2 = 標準 / 3 = 対外接触
+tier: {{TIER}}
+
+# PJ 固有の決定性チェック（属性 CHECKS: dict[str, 関数]）
+checks:
+  - governance/checks.py
+
+# チェックの検出力を証明するケース
+selftest_cases:
+  - governance/selftest.yaml
+
+# 成果仮説の判断基準（数値は仮置き。根拠が出たら直す）
+hypothesis:
+  human_edited_max: 0.2
+  revert_max: 0.02
+  review_rules_over: 0.5
+  min_prs: 10

@@ -1,0 +1,23 @@
+# 機能がどの要件に基づき、何で証明されているか。改正は人のみ。
+#
+# proof.kind:
+#   check  — 決定性チェック・Lint（lint:ルール名）。どれかのルールに紐づいていること
+#   test   — テストファイル（存在すること）。"tests/test_x.py::test_y" の形も可
+#   manual — 人手検証。evidence に記録の場所を書く（自動化されていないと明示される）
+#
+# 証明の無い要件は警告になる。未証明は禁止しない。隠すことを禁止する。
+# 証明率が、そのまま AI に任せられる範囲の上限になる。
+
+version: 1
+
+features: []
+# 例:
+#  - id: F-LOGIN
+#    title: ログイン
+#    implemented_by: ["app/login/page.tsx"]
+#    requirements:
+#      - id: R-LOGIN-001
+#        text: 未ログインで API を呼ぶと 401 が返る
+#        proofs:
+#          - kind: test
+#            id: tests/api.test.ts

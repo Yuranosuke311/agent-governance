@@ -1,0 +1,32 @@
+# ルールと、それを効かせる検証の対応。改正は人のみ。
+#
+# 検証を持たないルールは登録できない（agov verify が拒否する）。
+# 決定性の検証（deterministic・lint・command）で書けるなら、必ずそちらにする。
+# 意味判定（semantic）は、決定性で書けない判断にだけ使う。
+#
+# ルールにする価値があるもの:
+#   - 同じ形の不具合が起きた（直すたびに、ルールか API 設計の変更に落とす）
+#   - コメントに繰り返し書かれている規約（書かれているが効いていない）
+#   - 法令・事業上の要請で、技術判断で緩めてはいけないもの
+# ルールにしないもの: 好みの問題、誤検知が多いもの
+
+version: 1
+
+rules: []
+# 例:
+#  - id: RULE-SEC-001
+#    title: 秘密情報をソースに直接書かない
+#    authority: governance/constitution.md#第2条
+#    origin: {kind: policy}
+#    rationale: |
+#      リポジトリに入った秘密は、消しても履歴に残る。
+#    scope: ["src/**/*.ts"]
+#    exclude: ["src/**/*.test.ts"]
+#    enforced_by:
+#      - kind: deterministic
+#        check: no_hardcoded_secrets      # 組み込みのチェック
+#      - kind: lint
+#        rule: react/no-danger            # ESLint のルール
+#        config: eslint.config.mjs        # このファイルで有効になっていること
+#      - kind: command
+#        command: npx --no-install tsc --noEmit
