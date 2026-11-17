@@ -30,8 +30,19 @@ jobs:
       - if: hashFiles('package-lock.json') != ''
         run: npm ci
 
+      # 核は Private なので、読み取り専用のトークンで取る。
+      # トークンは agent-governance の Contents: Read だけを持つ Fine-grained PAT
       - name: 共通の核のインストール
-        run: pip install "agent-governance @ ${AGOV_SOURCE}"
+        env:
+          AGOV_TOKEN: ${{ secrets.AGOV_TOKEN }}
+        run: |
+          if [ -z "$AGOV_TOKEN" ]; then
+            echo "::error::Secrets に AGOV_TOKEN が無い（agent-governance を読むトークン）"
+            exit 1
+          fi
+          git config --global url."https://x-access-token:${AGOV_TOKEN}@github.com/Yuranosuke311/agent-governance".insteadOf \
+            "https://github.com/Yuranosuke311/agent-governance"
+          pip install "agent-governance @ ${AGOV_SOURCE}"
 
       # ルールが検証に紐づいているか。ここが落ちる状態は「書かれているだけ」
       - name: 統治グラフの検査

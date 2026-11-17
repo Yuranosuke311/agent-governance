@@ -107,6 +107,19 @@ python -m agent_governance metrics --since 2026-12-01 --until 2026-12-31
 
 - TypeScript のチェックは正規表現で読む範囲に限ります。誤検知が増えたら ESLint のカスタムルールへ移します
 - `command` は空白で区切って実行します。引用符を含むコマンドは、スクリプトにまとめてください
-- CI の雛形は、このリポジトリを GitHub に置いたあとで動きます（`AGOV_SOURCE` を参照）
+- CI の雛形は、各 PJ の Secrets に `AGOV_TOKEN` を登録したあとで動きます（下の「CI から核を読む」）
+
+## CI から核を読む
+
+このリポジトリは Private です。各 PJ の CI は、読み取り専用のトークンで核を取ります。
+
+1. GitHub の Settings → Developer settings → Fine-grained tokens で、トークンを作ります
+   - Repository access: `agent-governance` だけ
+   - Permissions: Contents の Read-only だけ
+   - 期限: 1年以内
+2. 使う PJ の Settings → Secrets and variables → Actions に、`AGOV_TOKEN` という名前で登録します
+
+ここでつまずきやすい: 期限が切れると、全 PJ の CI がインストールの段階で一斉に落ちます。
+期限の前に作り直してください。
 
 最終更新: 2026-11-17
