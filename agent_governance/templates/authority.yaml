@@ -12,19 +12,29 @@
 
 version: 1
 
-rules: []
-# 例:
-#  - id: RULE-SEC-001
-#    title: 秘密情報をソースに直接書かない
+rules:
+  # 最初の1件。組み込みのチェックなので、このままで verify・selftest・run が通る。
+  # scope は agov init が PJ のファイルを見て決めた。審査したい範囲に合わせて直してよい。
+  - id: RULE-SEC-001
+    title: 秘密情報をソースに直接書かない
+    authority: governance/constitution.md#人に留保する事項
+    origin: {kind: policy}
+    rationale: |
+      リポジトリに入った秘密は、消しても履歴に残る。値は環境変数から読む。
+    scope: {{SCOPE}}
+    enforced_by:
+      - kind: deterministic
+        check: no_hardcoded_secrets      # 組み込みのチェック
+
+# ほかの検証の書き方:
+#  - id: RULE-UI-001
+#    title: 生の HTML を差し込まない
 #    authority: governance/constitution.md#第2条
-#    origin: {kind: policy}
 #    rationale: |
-#      リポジトリに入った秘密は、消しても履歴に残る。
-#    scope: ["src/**/*.ts"]
-#    exclude: ["src/**/*.test.ts"]
+#      XSS の入口になる。
+#    scope: ["src/**/*.tsx"]
+#    exclude: ["src/**/*.test.tsx"]
 #    enforced_by:
-#      - kind: deterministic
-#        check: no_hardcoded_secrets      # 組み込みのチェック
 #      - kind: lint
 #        rule: react/no-danger            # ESLint のルール
 #        config: eslint.config.mjs        # このファイルで有効になっていること
