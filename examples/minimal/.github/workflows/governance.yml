@@ -1,0 +1,52 @@
+name: governance
+
+# 司法を CI でも走らせる。ローカルのフックは外せるが、ここは外せない。
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+env:
+  # 共通の核の取得元。バージョンを固定して、核の変更が勝手に入らないようにする
+  AGOV_SOURCE: git+https://github.com/Yuranosuke311/agent-governance@v0.2.0
+
+jobs:
+  judiciary:
+    name: 司法審査
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Lint・tsc の検証がある PJ だけ Node を入れる
+      - if: hashFiles('package-lock.json') != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - if: hashFiles('package-lock.json') != ''
+        run: npm ci
+
+      - name: 共通の核のインストール
+        run: pip install "agent-governance @ ${AGOV_SOURCE}"
+
+      # ルールが検証に紐づいているか。ここが落ちる状態は「書かれているだけ」
+      - name: 統治グラフの検査
+        run: python -m agent_governance verify
+
+      - name: チェックの検出力
+        run: python -m agent_governance selftest
+
+      - name: 司法審査
+        run: python -m agent_governance run
+
+      - name: レポートの保存
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: governance-report
+          path: governance/reports/latest.json
+          if-no-files-found: ignore
