@@ -79,7 +79,8 @@ def cmd_init(args) -> int:
     root = Path(args.root or ".").resolve()
     written = init.init(root, args.tier)
     print("\n".join(f"作成: {w}" for w in written) or "置くファイルは無かった（既にある）")
-    print("\n" + init.SETTINGS_SNIPPET)
+    print("\n" + init.settings_message(written))
+    print("\n次に `python -m agent_governance verify` を実行してください。")
     return 0
 
 

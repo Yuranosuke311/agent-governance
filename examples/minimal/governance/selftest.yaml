@@ -1,0 +1,21 @@
+# チェックの検出力の証明。各チェックに「検出するケース」と「沈黙するケース」を両方書く。
+cases:
+  - check: no_print
+    label: print の呼び出しを検出する
+    filename: src/fixture.py
+    should_flag: true
+    source: |
+      print("debug")
+  - check: no_print
+    label: logging は検出しない
+    filename: src/fixture.py
+    should_flag: false
+    source: |
+      import logging
+      logging.getLogger(__name__).info("ok")
+  - check: no_print
+    label: 文字列の中の print( は検出しない
+    filename: src/fixture.py
+    should_flag: false
+    source: |
+      HELP = "print(x) は使わない"

@@ -1,0 +1,54 @@
+# ルールと、それを効かせる検証の対応。改正は人のみ。
+#
+# 検証を持たないルールは登録できない（agov verify が拒否する）。
+# 決定性の検証（deterministic・lint・command）で書けるなら、必ずそちらにする。
+# 意味判定（semantic）は、決定性で書けない判断にだけ使う。
+#
+# ルールにする価値があるもの:
+#   - 同じ形の不具合が起きた（直すたびに、ルールか API 設計の変更に落とす）
+#   - コメントに繰り返し書かれている規約（書かれているが効いていない）
+#   - 法令・事業上の要請で、技術判断で緩めてはいけないもの
+# ルールにしないもの: 好みの問題、誤検知が多いもの
+
+version: 1
+
+rules:
+  # 最初の1件。組み込みのチェックなので、このままで verify・selftest・run が通る。
+  # scope は agov init が PJ のファイルを見て決めた。審査したい範囲に合わせて直してよい。
+  - id: RULE-SEC-001
+    title: 秘密情報をソースに直接書かない
+    authority: governance/constitution.md#人に留保する事項
+    origin: {kind: policy}
+    rationale: |
+      リポジトリに入った秘密は、消しても履歴に残る。値は環境変数から読む。
+    scope: ["**/*.py"]
+    enforced_by:
+      - kind: deterministic
+        check: no_hardcoded_secrets      # 組み込みのチェック
+
+  # PJ 固有のチェックの例。実体は governance/checks.py、検出力の証明は selftest.yaml
+  - id: RULE-LOG-001
+    title: print でログを出さない
+    authority: governance/constitution.md#第2条
+    origin: {kind: incident}
+    rationale: |
+      print はログレベルも出力先も制御できず、本番で消し忘れる。logging を使う。
+    scope: ["src/**/*.py"]
+    enforced_by:
+      - kind: deterministic
+        check: no_print
+
+# ほかの検証の書き方:
+#  - id: RULE-UI-001
+#    title: 生の HTML を差し込まない
+#    authority: governance/constitution.md#第2条
+#    rationale: |
+#      XSS の入口になる。
+#    scope: ["src/**/*.tsx"]
+#    exclude: ["src/**/*.test.tsx"]
+#    enforced_by:
+#      - kind: lint
+#        rule: react/no-danger            # ESLint のルール
+#        config: eslint.config.mjs        # このファイルで有効になっていること
+#      - kind: command
+#        command: npx --no-install tsc --noEmit

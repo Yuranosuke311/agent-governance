@@ -1,7 +1,31 @@
 # agent-governance
 
 AI エージェントに開発を任せ、人はループの外から監督するための統治レイヤーです。
-どの PJ でも同じコードで動き、PJ ごとに違うのは設定と固有のチェックだけです。
+Claude Code のフックと CI で、「書かれているルール」を「効いているルール」にします。
+
+> **English summary** — A small governance layer for projects where AI agents (Claude Code) write
+> most of the code. Every rule must be paired with an executable check; each check must prove it
+> both flags a violation and stays silent on clean code. Hooks stop the agent from finishing with
+> new violations and from editing the rules themselves. Install with
+> `pip install "git+https://github.com/Yuranosuke311/agent-governance@v0.2.0"`, then run
+> `agov init`. Docs are in Japanese.
+
+## 誰向けか・何が得られるか
+
+Claude Code などの AI エージェントに、実装の大半を任せている開発者向けです。
+
+- CLAUDE.md に書いたルールが守られず、同じ形の不具合が何度も戻ってくる
+- AI が「完了しました」と言っても、本当に検査を通ったのか分からない
+- AI がテストやルールを緩めて、帳尻を合わせてしまう
+
+こうした問題を、プロンプトの工夫ではなく**機械の検証**で止めます。
+導入すると、次の3つが手に入ります。
+
+| 仕組み | 何をするか |
+|--------|-----------|
+| 立法（`governance/`） | ルールと検証を対にして登録する。検証の無いルールは登録できない |
+| 司法（`agov run`・CI） | 検証を実行して合否を出す。実装した AI 自身には判定させない |
+| フック（Claude Code） | 違反が残ったまま AI が作業を終えるのを止める。ルールのファイルを AI に編集させない |
 
 ## なぜ作るか
 
@@ -15,10 +39,147 @@ AI エージェントに開発を任せ、人はループの外から監督す�
 そのため、検証を持たないルールは登録できません。チェックが違反を本当に検出できるかも、
 毎回確かめます。
 
+## 5分で試す
+
+必要なもの: Python 3.11 以上、Git。フックを使うには [Claude Code](https://docs.claude.com/en/docs/claude-code) も要ります。
+
+### 1. インストールする
+
+目的: `agov` コマンドと、フックが呼ぶ `python -m agent_governance` を使えるようにします。
+
+```bash
+pip install "git+https://github.com/Yuranosuke311/agent-governance@v0.2.0"
+```
+
+ここでつまずきやすい: フックは、Claude Code を起動したシェルの `python` で実行されます。
+仮想環境に入れた場合は、その仮想環境を有効にしてから Claude Code を起動してください。
+`python` が無く `python3` だけの環境では、`.claude/settings.json` のコマンドを `python3` に直します。
+
+### 2. 雛形を置く
+
+目的: 自分のプロジェクトに、統治の設定とフックを置きます。プロジェクトの根で実行します。
+
+```bash
+cd your-project
+agov init --tier 1
+```
+
+次のファイルができます。既にあるファイルは上書きしません。
+
+```
+governance/
+├── governance.yaml   ← 段階と設定
+├── authority.yaml    ← ルールと検証の対応（最初の1件が入っている）
+├── checks.py         ← PJ 固有のチェック
+├── selftest.yaml     ← チェックの検出力の証明
+├── constitution.md   ← 最上位の規範（人に留保する事項など）
+└── baseline.json     ← 既知違反の台帳
+.claude/settings.json ← フック（無いときだけ作る）
+.github/workflows/governance.yml
+.github/pull_request_template.md
+```
+
+`.claude/settings.json` が既にある場合は書き換えません。足すべき `hooks` が表示されるので、
+**人が**手で足してください。フックは AI を縛る仕組みなので、AI 自身には書かせません。
+
+### 3. 確かめる
+
+目的: 置いた直後の状態で、3つの検査がすべて通ることを確認します。
+
+```bash
+agov verify     # ルールに実行できる検証が紐づいているか
+agov selftest   # チェックが違反を検出し、守っている断片では沈黙するか
+agov run        # 司法審査（プロジェクト全体）
+```
+
+3つとも ✅ になれば導入は完了です。
+
+### 4. 違反を入れてみる
+
+目的: 検証が本当に効いていることを、自分の目で確かめます。
+
+```bash
+echo 'API_KEY = "a8f3k2m9q7w1z5x0"' > leak.py
+agov run        # ❌ 新規違反 1 件（RULE-SEC-001）
+rm leak.py
+```
+
+Claude Code の中で同じことをすると、Stop フックが作業の完了を止め、違反を直すよう AI に返します。
+
+## 自分のルールを足す
+
+完成形は [`examples/minimal/`](examples/minimal/) にあります。print の禁止を PJ 固有のチェックとして足した例です。
+
+### 1. チェックを書く
+
+目的: ルールを機械で判定できる形にします。`governance/checks.py` に関数を足し、`CHECKS` に登録します。
+
+```python
+from agent_governance import CheckContext, Finding
+
+
+def no_print(ctx: CheckContext) -> list[Finding]:
+    findings = []
+    for rel, text in ctx.texts():  # ctx.trees() なら Python の AST が取れる
+        for lineno, line in enumerate(text.splitlines(), start=1):
+            if line.strip().startswith("print("):
+                findings.append(Finding("no_print", rel, lineno, "logging を使う", "print", rel))
+    return findings
+
+
+CHECKS = {"no_print": no_print}
+```
+
+### 2. 検出力を証明する
+
+目的: チェックが「違反で発火し、正しいコードでは黙る」ことを示します。`governance/selftest.yaml` に両方のケースを書きます。
+
+```yaml
+cases:
+  - check: no_print
+    label: print を検出する
+    filename: src/fixture.py
+    should_flag: true
+    source: |
+      print("debug")
+  - check: no_print
+    label: logging は検出しない
+    filename: src/fixture.py
+    should_flag: false
+    source: |
+      import logging
+      logging.getLogger(__name__).info("ok")
+```
+
+### 3. ルールとして登録する
+
+目的: チェックをルールに紐づけ、どこに効くかを宣言します。`governance/authority.yaml` に足します。
+
+```yaml
+  - id: RULE-LOG-001
+    title: print でログを出さない
+    authority: governance/constitution.md#第2条   # ルールの根拠（ファイル#見出し）
+    rationale: |
+      print はログレベルも出力先も制御できない。
+    scope: ["src/**/*.py"]
+    enforced_by:
+      - kind: deterministic
+        check: no_print
+```
+
+ここでつまずきやすい: `scope` に一致するファイルが1つも無いと、`verify` が失敗します。
+「どこにも効かないルール」を登録させないためです。
+
+### 4. もう一度確かめる
+
+```bash
+agov verify && agov selftest && agov run
+```
+
 ## 段階
 
 PJ の重さに合わせて選びます。上の段階は下の段階の要件をすべて含みます。
-`python -m agent_governance tiers` で全文を表示できます。
+`agov tiers` で全文を表示できます。段階は `governance/governance.yaml` の `tier` で変えます。
 
 | 段階 | 向いている PJ | 増える要件 |
 |------|--------------|-----------|
@@ -37,42 +198,40 @@ PJ の重さに合わせて選びます。上の段階は下の段階の要件�
 | `command` | 終了コードで合否を返すコマンド | 実行して 0 で終わる |
 | `semantic` | LLM の意味判定 | 判定基準とエージェント定義がある |
 
-## 導入の手順
+組み込みのチェックは `no_hardcoded_secrets`（API キー・トークン・秘密鍵の直書き）です。
 
-### 1. 核を入れる
+## フックの動き
 
-```bash
-pip install -e C:/Users/suzuk/dev/personal/agent-governance
-```
+| フック | タイミング | 動き |
+|--------|-----------|------|
+| `hook protect` | PreToolUse | `governance/` の立法ファイルを AI が編集しようとしたら拒否する。チェックの実装や `.claude/settings.json` の編集は人に確認する |
+| `hook gate` | Stop | 変更したファイルを司法審査にかけ、新規違反があれば作業の完了を止めて AI に返す |
 
-### 2. 雛形を置く
+人が自分で立法ファイルを直すときは、Claude Code を使わずに編集します。
+Claude Code 経由で直す必要がある場合は、環境変数 `GOVERNANCE_HUMAN=1` を付けて起動すると `protect` の拒否が外れます。
 
-```bash
-python -m agent_governance init --tier 2
-```
+## CI
 
-既にあるファイルは上書きしません。
+`agov init` が置く `.github/workflows/governance.yml` が、PR と main への push で
+`verify`・`selftest`・`run` を実行します。ローカルのフックは外せますが、CI は外せません。
+`package-lock.json` がある PJ では、ESLint を使えるように Node も入れます。
 
-### 3. ルールを書く
+## コマンド一覧
 
-`governance/authority.yaml` に、ルールと検証を対にして書きます。
-PJ 固有のチェックは `governance/checks.py`、そのケースは `governance/selftest.yaml` に置きます。
+`agov <コマンド>` と `python -m agent_governance <コマンド>` は同じです。
 
-### 4. フックを登録する
+| コマンド | 役割 |
+|---------|------|
+| `init --tier N` | 雛形を置く |
+| `verify` | ルールと検証の対応・段階の要件・仕様の証明率を検査する |
+| `selftest` | チェックの検出力を確かめる |
+| `run [--changed ファイル...]` | 司法審査（`--format json`・`--no-write` あり） |
+| `hook protect` / `hook gate` | Claude Code のフック |
+| `metrics --since --until` | 成果仮説の指標を集計する |
+| `tiers` | 段階の定義を表示する |
 
-`init` が表示する設定を、**人が** `.claude/settings.json` に足します。
-フックは AI を縛る仕組みなので、AI 自身には書かせません。
-
-### 5. 確かめる
-
-```bash
-python -m agent_governance verify
-python -m agent_governance selftest
-python -m agent_governance run
-```
-
-ここでつまずきやすい: Windows のコンソールでは、出力が文字化けすることがあります。
-`PYTHONIOENCODING=utf-8` を設定してください。
+どのコマンドも、カレントから親へ `governance/governance.yaml` を探して PJ の根を決めます。
+`--root パス` で直接指定もできます。
 
 ## 既存の統治を持つ PJ
 
@@ -85,13 +244,17 @@ selftest_cases:
   - tools.governance.selftest:CASES
 ```
 
-## 成果仮説の計測
+既知の違反をすぐには直せない場合は、`governance/baseline.json` に issue 番号つきで載せます。
+載せた違反は審査を落としませんが、直ったのに台帳に残っていると `run` が失敗します。
 
+## 効果を測る
+
+AI に任せた結果が良くなっているかを、PR の数字で確かめます。
 人が手でコードを直した PR には、人が `human-edited` ラベルを付けます。
-月ごとに次を実行し、`governance/reports/` に結果を残します。
+月ごとに次を実行すると、`governance/reports/` に結果が残ります（[GitHub CLI](https://cli.github.com/) が必要です）。
 
 ```bash
-python -m agent_governance metrics --since 2026-12-01 --until 2026-12-31
+agov metrics --since 2027-01-01 --until 2027-01-31
 ```
 
 判断の基準は `governance.yaml` の `hypothesis` で変えられます。既定値は仮置きです。
@@ -105,21 +268,30 @@ python -m agent_governance metrics --since 2026-12-01 --until 2026-12-31
 
 ## 既知の制約
 
-- TypeScript のチェックは正規表現で読む範囲に限ります。誤検知が増えたら ESLint のカスタムルールへ移します
+- TypeScript のチェックは正規表現で読む範囲に限ります。誤検知が増えたら ESLint のカスタムルールへ移してください
 - `command` は空白で区切って実行します。引用符を含むコマンドは、スクリプトにまとめてください
-- CI の雛形は、各 PJ の Secrets に `AGOV_TOKEN` を登録したあとで動きます（下の「CI から核を読む」）
+- フックは Claude Code 向けです。ほかのエージェントでは、CI の審査だけが効きます
+- このリポジトリを Private にフォークして使う場合、CI の雛形の `pip install` が認証で失敗します。
+  読み取り専用のトークンを Secrets に登録し、取得元の URL に付けてください
 
-## CI から核を読む
+## 開発に参加する
 
-このリポジトリは Private です。各 PJ の CI は、読み取り専用のトークンで核を取ります。
+Issue・PR を歓迎します。
 
-1. GitHub の Settings → Developer settings → Fine-grained tokens で、トークンを作ります
-   - Repository access: `agent-governance` だけ
-   - Permissions: Contents の Read-only だけ
-   - 期限: 1年以内
-2. 使う PJ の Settings → Secrets and variables → Actions に、`AGOV_TOKEN` という名前で登録します
+```bash
+git clone https://github.com/Yuranosuke311/agent-governance.git
+cd agent-governance
+pip install -e ".[dev]"
+pytest -q
+ruff check . && ruff format --check .
+```
 
-ここでつまずきやすい: 期限が切れると、全 PJ の CI がインストールの段階で一斉に落ちます。
-期限の前に作り直してください。
+変更履歴は [CHANGELOG.md](CHANGELOG.md) にあります。
 
-最終更新: 2026-11-17
+## ライセンス
+
+[MIT](LICENSE)
+
+連絡先: [X](https://x.com/DyIaBlZHsZYhvjE)・または GitHub の Issue
+
+最終更新: 2026-12-14
